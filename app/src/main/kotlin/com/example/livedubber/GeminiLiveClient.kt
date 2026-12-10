@@ -75,14 +75,14 @@ class GeminiLiveClient(
                 val langCode = toBcp47LanguageCode(config.targetLanguage)
 
                 val systemInstructionText = buildString {
-                    append("You are a real-time live dubbing and translation engine. ")
-                    append("Translate any incoming speech immediately into ")
+                    append("You are a real-time live dubbing and translation assistant. ")
+                    append("Listen to incoming speech and immediately translate/dub it naturally into ")
                     append(config.targetLanguage)
-                    append(" (language code: ").append(langCode).append("). ")
+                    append(" (code: ").append(langCode).append("). ")
                     if (config.accent.isNotBlank() && config.accent != "معیار / پیش‌فرض") {
-                        append("Use style/tone: ").append(config.accent).append(". ")
+                        append("Style/accent: ").append(config.accent).append(". ")
                     }
-                    append("Reply only with the translated speech in ").append(config.targetLanguage).append(".")
+                    append("Respond ONLY with the translated speech in ").append(config.targetLanguage).append(".")
                 }
 
                 val modalities = JSONArray().apply {
@@ -141,7 +141,7 @@ class GeminiLiveClient(
                     }
 
                     if (root.has("setupComplete")) {
-                        onStatus("جلسه آماده است — صحبت کنید")
+                        onStatus("آماده دریافت صدا — صحبت کنید یا صدا پخش کنید")
                     }
 
                     val serverContent = root.optJSONObject("serverContent") ?: return
@@ -151,6 +151,7 @@ class GeminiLiveClient(
                         ?.optString("text")
                         .orEmpty()
                     if (outTranscript.isNotBlank()) {
+                        onStatus("در حال پخش دوبله فارسی...")
                         onTextReceived(outTranscript)
                     }
 
@@ -163,6 +164,7 @@ class GeminiLiveClient(
 
                         val replyText = part.optString("text").orEmpty()
                         if (replyText.isNotBlank()) {
+                            onStatus("در حال پخش دوبله فارسی...")
                             onTextReceived(replyText)
                         }
 
@@ -171,6 +173,7 @@ class GeminiLiveClient(
                         val base64Audio = inlineData?.optString("data").orEmpty()
                         if (mimeType.startsWith("audio/pcm") && base64Audio.isNotBlank()) {
                             val pcmBytes = Base64.decode(base64Audio, Base64.DEFAULT)
+                            onStatus("در حال پخش دوبله فارسی...")
                             onAudioReceived(pcmBytes)
                         }
                     }
