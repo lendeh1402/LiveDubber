@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
 fun AladDubberApp() {
     val context = LocalContext.current
 
-    var currentScreen by remember { mutableStateOf("HOME") } // "HOME" | "SETTINGS"
+    var currentScreen by remember { mutableStateOf("HOME") }
     var apiKey by remember { mutableStateOf("") }
     var selectedVoice by remember { mutableStateOf("Puck") }
     var bilingualSubtitles by remember { mutableStateOf(true) }
@@ -255,7 +255,10 @@ fun AladDubberApp() {
             dubbingMode = dubbingMode,
             onDubbingModeChange = { dubbingMode = it },
             onOpenAiStudio = {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/api-keys"))
+                val intent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://aistudio.google.com/api-keys")
+                )
                 context.startActivity(intent)
             },
             onBack = { currentScreen = "HOME" },
@@ -411,7 +414,6 @@ private fun HomeDubberScreen(
                 }
             }
 
-            // وضعیت سیستم
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
@@ -468,7 +470,6 @@ private fun HomeDubberScreen(
                 }
             }
 
-            // نمودار موج صوتی
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
@@ -526,7 +527,6 @@ private fun HomeDubberScreen(
                 }
             }
 
-            // زبان دوبله مقصد و لهجه
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
@@ -635,7 +635,6 @@ private fun HomeDubberScreen(
                 }
             }
 
-            // میکسر دوگانه صدا
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
@@ -815,7 +814,6 @@ private fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // کارت کلید API جمینای
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
@@ -882,7 +880,6 @@ private fun SettingsScreen(
                 }
             }
 
-            // کارت صدای گوینده هوش مصنوعی
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
@@ -952,7 +949,6 @@ private fun SettingsScreen(
                 }
             }
 
-            // سوییچ زیرنویس دوزبانه زنده
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
@@ -976,7 +972,10 @@ private fun SettingsScreen(
                         )
                     )
 
-                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.weight(1f).padding(start = 12.dp)
+                    ) {
                         Text(
                             text = "زیرنویس دوزبانه زنده",
                             color = TextPrimary,
@@ -992,7 +991,6 @@ private fun SettingsScreen(
                 }
             }
 
-            // حالت ترجمه و دوبله
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardDark),
                 shape = RoundedCornerShape(18.dp),
