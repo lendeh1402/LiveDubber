@@ -104,6 +104,17 @@ private val voiceOptions = listOf(
     VoiceOption("Kore", "کوره (Kore - لطیف و دلنشین)")
 )
 
+private fun languageBadgeCode(language: String): String {
+    return when (language) {
+        "Persian" -> "FA"
+        "English" -> "EN"
+        "Arabic" -> "AR"
+        "Spanish" -> "ES"
+        "French" -> "FR"
+        else -> language.take(2).uppercase()
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,6 +122,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = AccentPurple,
+                    onPrimary = Color.White,
                     background = BgDark,
                     surface = CardDark,
                     onBackground = TextPrimary,
@@ -550,7 +562,7 @@ private fun HomeDubberScreen(
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = targetLanguage.take(2).uppercase(),
+                                text = languageBadgeCode(targetLanguage),
                                 color = AccentCyan,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
@@ -717,7 +729,8 @@ private fun HomeDubberScreen(
             Button(
                 onClick = onToggleSession,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isSessionActive) Color(0xFFDC2626) else AccentPurple
+                    containerColor = if (isSessionActive) Color(0xFFDC2626) else AccentPurple,
+                    contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -726,6 +739,7 @@ private fun HomeDubberScreen(
             ) {
                 Text(
                     text = if (isSessionActive) "توقف دوبله زنده" else "شروع دوبله زنده",
+                    color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                 )
@@ -791,7 +805,10 @@ private fun SettingsScreen(
                         onApiKeyChange(localKey.trim())
                         onSave()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF4F46E5),
+                        contentColor = Color.White
+                    ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -799,6 +816,7 @@ private fun SettingsScreen(
                 ) {
                     Text(
                         text = "ذخیره تنظیمات",
+                        color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
