@@ -15,7 +15,8 @@ data class LiveSessionConfig(
     val voiceName: String = "Puck",
     val targetLanguage: String = "Persian",
     val accent: String = "معیار / پیش‌فرض",
-    val dubbingMode: String = "AUDIO_AND_SUBTITLES"
+    val dubbingMode: String = "AUDIO_AND_SUBTITLES",
+    val modelName: String = "models/gemini-4-live"
 )
 
 private fun toBcp47LanguageCode(language: String): String {
@@ -111,7 +112,7 @@ class GeminiLiveClient(
 
                 val setup = JSONObject().apply {
                     put("setup", JSONObject().apply {
-                        put("model", "models/gemini-2.5-flash-native-audio-preview-12-2025")
+                        put("model", config.modelName)
                         put("generationConfig", generationConfigObj)
                         if (config.dubbingMode != "AUDIO_ONLY") {
                             put("outputAudioTranscription", JSONObject())
