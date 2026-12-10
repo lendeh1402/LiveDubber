@@ -3,9 +3,24 @@ package com.example.livedubber
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -28,41 +43,60 @@ fun HomeScreen() {
     var status by remember { mutableStateOf("آماده به کار") }
     var liveClient by remember { mutableStateOf<GeminiLiveClient?>(null) }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            liveClient?.disconnect()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(20.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text("دوبله زنده جمینای", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "دوبله زنده صوتی با جمینای",
+            style = MaterialTheme.typography.headlineSmall
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         OutlinedTextField(
             value = apiKey,
             onValueChange = { apiKey = it.trim() },
-            label = { Text("کلید API") },
+            label = { Text("کلید API جمینای") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(Modifier.height(12.dp))
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         Button(
             onClick = {
                 if (apiKey.isBlank()) {
-                    status = "کلید را وارد کنید"
+                    status = "لطفاً کلید API را وارد کنید"
                 } else {
                     liveClient?.disconnect()
-                    val c = GeminiLiveClient(apiKey) { status = it }
-                    liveClient = c
-                    c.connect()
+                    val client = GeminiLiveClient(
+                        apiKey = apiKey,
+                        onStatus = { status = it },
+                        onTextReceived = { }
+                    )
+                    liveClient = client
+                    client.connect()
                 }
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("اتصال")
+            Text("اتصال زنده")
         }
-        Spacer(Modifier.height(12.dp))
 
-        Text("وضعیت: $status")
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = "وضعیت: $status",
+            style = MaterialTheme.typography.bodyLarge
+        )
     }
 }
