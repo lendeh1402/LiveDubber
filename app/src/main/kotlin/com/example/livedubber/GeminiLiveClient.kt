@@ -143,9 +143,14 @@ class GeminiLiveClient(
 
                     if (root.has("setupComplete")) {
                         onStatus("آماده دریافت صدا — صحبت کنید یا صدا پخش کنید")
+                        return
                     }
 
-                    val serverContent = root.optJSONObject("serverContent") ?: return
+                    val serverContent = root.optJSONObject("serverContent")
+                    if (serverContent == null) {
+                        onStatus("پیام از سرور: ${text.take(60)}")
+                        return
+                    }
 
                     val outTranscript = serverContent
                         .optJSONObject("outputTranscription")
@@ -158,7 +163,13 @@ class GeminiLiveClient(
 
                     val parts = serverContent
                         .optJSONObject("modelTurn")
-                        ?.optJSONArray("parts") ?: return
+                        ?.optJSONArray("parts")
+                    if (parts == null) {
+                        if (serverContent.optBoolean("turnComplete", false)) {
+                            onStatus("منتظر دریافت صدا...")
+                        }
+                        return
+                    }
 
                     for (i in 0 until parts.length()) {
                         val part = parts.optJSONObject(i) ?: continue
