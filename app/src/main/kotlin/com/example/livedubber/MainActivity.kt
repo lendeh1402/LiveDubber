@@ -1,11 +1,15 @@
 package com.example.livedubber
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -168,11 +172,44 @@ fun AladDubberApp() {
 
     var liveClient by remember { mutableStateOf<GeminiLiveClient?>(null) }
 
+    fun pushOverlayUpdate(st: String, sub: String) {
+        if (!Settings.canDrawOverlays(context)) return
+        val intent = Intent(context, FloatingDubberService::class.java).apply {
+            action = FloatingDubberService.ACTION_UPDATE
+            putExtra(FloatingDubberService.EXTRA_STATUS, st)
+            putExtra(FloatingDubberService.EXTRA_SUBTITLE, sub)
+        }
+        context.startService(intent)
+    }
+
+    fun showOverlay(st: String, sub: String) {
+        if (!Settings.canDrawOverlays(context)) return
+        val intent = Intent(context, FloatingDubberService::class.java).apply {
+            putExtra(FloatingDubberService.EXTRA_STATUS, st)
+            putExtra(FloatingDubberService.EXTRA_SUBTITLE, sub)
+        }
+        context.startService(intent)
+    }
+
+    fun hideOverlay() {
+        context.stopService(Intent(context, FloatingDubberService::class.java))
+    }
+
     val audioEngine = remember {
         AudioEngine { chunk, amp ->
             waveAmplitude = (amp * 2.5f).coerceIn(0.12f, 1.0f)
             liveClient?.sendAudioPcm(chunk)
         }
+    }
+
+    fun stopDubbingSession() {
+        audioEngine.stopRecording()
+        liveClient?.disconnect()
+        liveClient = null
+        isSessionActive = false
+        waveAmplitude = 0.12f
+        statusText = "آماده به کار (قطع)"
+        hideOverlay()
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -183,6 +220,7 @@ fun AladDubberApp() {
             audioEngine.startRecording()
             isSessionActive = true
             statusText = "در حال دوبله زنده..."
+            showOverlay(statusText, liveSubtitle)
         } else {
             statusText = "مجوز میکروفون داده نشد"
         }
@@ -193,6 +231,16 @@ fun AladDubberApp() {
         if (cleanKey.isEmpty()) {
             statusText = "ابتدا کلید API را در تنظیمات وارد کنید"
             currentScreen = "SETTINGS"
+            return
+        }
+
+        if (!Settings.canDrawOverlays(context)) {
+            statusText = "دسترسی نمایش روی سایر برنامه‌ها را فعال کنید"
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+            context.startActivity(intent)
             return
         }
 
@@ -224,23 +272,28 @@ fun AladDubberApp() {
                 accent = accent,
                 dubbingMode = effectiveMode
             ),
-            onStatus = { statusText = it },
+            onStatus = { newStatus ->
+                statusText = newStatus
+                pushOverlayUpdate(newStatus, liveSubtitle)
+            },
             onTextReceived = { chunkText ->
                 liveSubtitle = if (liveSubtitle.length > 260) {
                     chunkText
                 } else {
                     (liveSubtitle + " " + chunkText).trim()
                 }
+                pushOverlayUpdate(statusText, liveSubtitle)
             },
             onAudioReceived = { pcm24k ->
                 if (dubbingMode != "SUBTITLES_ONLY") {
                     audioEngine.playPcm24k(pcm24k)
                 }
             },
-            onSessionEnded = {
+            onSessionEnded = { endMsg ->
                 audioEngine.stopRecording()
                 isSessionActive = false
                 waveAmplitude = 0.12f
+                pushOverlayUpdate(endMsg, liveSubtitle)
             }
         )
 
@@ -250,21 +303,33 @@ fun AladDubberApp() {
         audioEngine.setDubVolumePercent(dubVolumePercent)
         audioEngine.startRecording()
         isSessionActive = true
-    }
-
-    fun stopDubbingSession() {
-        audioEngine.stopRecording()
-        liveClient?.disconnect()
-        liveClient = null
-        isSessionActive = false
-        waveAmplitude = 0.12f
-        statusText = "آماده به کار (قطع)"
+        showOverlay(statusText, "منتظر دریافت صدا...")
     }
 
     DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == FloatingDubberService.ACTION_REQUEST_STOP) {
+                    stopDubbingSession()
+                }
+            }
+        }
+        val filter = IntentFilter(FloatingDubberService.ACTION_REQUEST_STOP)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            context.registerReceiver(receiver, filter)
+        }
+
         onDispose {
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: Exception) {
+            }
             audioEngine.release()
             liveClient?.disconnect()
+            hideOverlay()
         }
     }
 
@@ -333,7 +398,7 @@ fun AladDubberApp() {
             infoBanner = infoBanner,
             onToggleInfo = {
                 infoBanner = if (infoBanner.isBlank()) {
-                    "اپ ALAD پنجره شناور روی سایر اپ‌ها ندارد؛ برای دیدن هم‌زمان آن کنار پلیر از Split-Screen استفاده کنید."
+                    "پنجره شناور وضعیت و زیرنویس را روی سایر برنامه‌ها نشان می‌دهد؛ برای گرفتن صدای ویدیو، صدای اسپیکر را بلند کنید."
                 } else {
                     ""
                 }
