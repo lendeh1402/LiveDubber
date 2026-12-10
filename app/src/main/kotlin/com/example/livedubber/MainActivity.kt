@@ -1,13 +1,20 @@
 package com.example.livedubber
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,31 +22,106 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlin.math.sin
+
+private val BgDark = Color(0xFF070A12)
+private val CardDark = Color(0xFF101726)
+private val CardBorder = Color(0xFF1E2A42)
+private val AccentPurple = Color(0xFF5A3DF0)
+private val AccentCyan = Color(0xFF22D3EE)
+private val TextPrimary = Color(0xFFF3F6FF)
+private val TextSecondary = Color(0xFF94A3B8)
+
+private data class VoiceOption(
+    val id: String,
+    val titleFa: String,
+    val badge: String? = null
+)
+
+private val voiceOptions = listOf(
+    VoiceOption("Puck", "پاک (Puck - پرانرژی و دوستانه)", "ENERGETIC"),
+    VoiceOption("Charon", "کارون (Charon - بم و عمیق)"),
+    VoiceOption("Aoede", "آنوده (Aoede - آرام و ملایم)"),
+    VoiceOption("Fenrir", "فنریر (Fenrir - رسمی و رسا)"),
+    VoiceOption("Kore", "کوره (Kore - لطیف و دلنشین)")
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    HomeScreen()
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = AccentPurple,
+                    background = BgDark,
+                    surface = CardDark,
+                    onBackground = TextPrimary,
+                    onSurface = TextPrimary
+                )
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = BgDark
+                ) {
+                    AladDubberApp()
                 }
             }
         }
@@ -47,15 +129,30 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun HomeScreen() {
+fun AladDubberApp() {
     val context = LocalContext.current
+
+    var currentScreen by remember { mutableStateOf("HOME") } // "HOME" | "SETTINGS"
     var apiKey by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("آماده به کار") }
-    var isMicOn by remember { mutableStateOf(false) }
+    var selectedVoice by remember { mutableStateOf("Puck") }
+    var bilingualSubtitles by remember { mutableStateOf(true) }
+    var dubbingMode by remember { mutableStateOf("AUDIO_AND_SUBTITLES") }
+
+    var targetLanguage by remember { mutableStateOf("Persian") }
+    var accent by remember { mutableStateOf("معیار / پیش‌فرض") }
+    var dubVolumePercent by remember { mutableIntStateOf(100) }
+
+    var statusText by remember { mutableStateOf("آماده به کار (قطع)") }
+    var isSessionActive by remember { mutableStateOf(false) }
+    var waveAmplitude by remember { mutableFloatStateOf(0.15f) }
+    var liveSubtitle by remember { mutableStateOf("") }
+    var infoBanner by remember { mutableStateOf("") }
 
     var liveClient by remember { mutableStateOf<GeminiLiveClient?>(null) }
+
     val audioEngine = remember {
-        AudioEngine { chunk ->
+        AudioEngine { chunk, amp ->
+            waveAmplitude = (amp * 2.5f).coerceIn(0.12f, 1.0f)
             liveClient?.sendAudioPcm(chunk)
         }
     }
@@ -64,12 +161,80 @@ fun HomeScreen() {
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            audioEngine.setDubVolumePercent(dubVolumePercent)
             audioEngine.startRecording()
-            isMicOn = true
-            status = "میکروفون روشن — در حال ارسال صدا"
+            isSessionActive = true
+            statusText = "در حال دوبله زنده..."
         } else {
-            status = "مجوز میکروفون داده نشد"
+            statusText = "مجوز میکروفون داده نشد"
         }
+    }
+
+    fun startDubbingSession() {
+        if (apiKey.isBlank()) {
+            statusText = "ابتدا کلید API را در تنظیمات وارد کنید"
+            currentScreen = "SETTINGS"
+            return
+        }
+
+        val hasMic = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (!hasMic) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+
+        audioEngine.stopRecording()
+        liveClient?.disconnect()
+        liveSubtitle = ""
+
+        val effectiveMode = if (bilingualSubtitles && dubbingMode == "AUDIO_ONLY") {
+            "AUDIO_AND_SUBTITLES"
+        } else {
+            dubbingMode
+        }
+
+        val client = GeminiLiveClient(
+            config = LiveSessionConfig(
+                apiKey = apiKey,
+                voiceName = selectedVoice,
+                targetLanguage = targetLanguage,
+                accent = accent,
+                dubbingMode = effectiveMode
+            ),
+            onStatus = { statusText = it },
+            onTextReceived = { chunkText ->
+                liveSubtitle = if (liveSubtitle.length > 260) {
+                    chunkText
+                } else {
+                    (liveSubtitle + " " + chunkText).trim()
+                }
+            },
+            onAudioReceived = { pcm24k ->
+                if (dubbingMode != "SUBTITLES_ONLY") {
+                    audioEngine.playPcm24k(pcm24k)
+                }
+            }
+        )
+
+        liveClient = client
+        client.connect()
+
+        audioEngine.setDubVolumePercent(dubVolumePercent)
+        audioEngine.startRecording()
+        isSessionActive = true
+    }
+
+    fun stopDubbingSession() {
+        audioEngine.stopRecording()
+        liveClient?.disconnect()
+        liveClient = null
+        isSessionActive = false
+        waveAmplitude = 0.12f
+        statusText = "آماده به کار (قطع)"
     }
 
     DisposableEffect(Unit) {
@@ -79,103 +244,832 @@ fun HomeScreen() {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = "دوبله زنده صوتی با جمینای",
-            style = MaterialTheme.typography.headlineSmall
+    if (currentScreen == "SETTINGS") {
+        SettingsScreen(
+            apiKey = apiKey,
+            onApiKeyChange = { apiKey = it },
+            selectedVoice = selectedVoice,
+            onSelectVoice = { selectedVoice = it },
+            bilingualSubtitles = bilingualSubtitles,
+            onBilingualChange = { bilingualSubtitles = it },
+            dubbingMode = dubbingMode,
+            onDubbingModeChange = { dubbingMode = it },
+            onOpenAiStudio = {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/api-keys"))
+                context.startActivity(intent)
+            },
+            onBack = { currentScreen = "HOME" },
+            onSave = {
+                if (isSessionActive) {
+                    stopDubbingSession()
+                    startDubbingSession()
+                }
+                currentScreen = "HOME"
+            }
         )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        OutlinedTextField(
-            value = apiKey,
-            onValueChange = { apiKey = it.trim() },
-            label = { Text("کلید API جمینای") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Button(
-            onClick = {
-                if (apiKey.isBlank()) {
-                    status = "لطفاً کلید API را وارد کنید"
+    } else {
+        HomeDubberScreen(
+            isSessionActive = isSessionActive,
+            statusText = statusText,
+            waveAmplitude = waveAmplitude,
+            targetLanguage = targetLanguage,
+            onLanguageChange = { targetLanguage = it },
+            accent = accent,
+            onAccentChange = { accent = it },
+            dubVolumePercent = dubVolumePercent,
+            onVolumeChange = { percent ->
+                dubVolumePercent = percent
+                audioEngine.setDubVolumePercent(percent)
+            },
+            liveSubtitle = liveSubtitle,
+            showSubtitles = dubbingMode != "AUDIO_ONLY" || bilingualSubtitles,
+            infoBanner = infoBanner,
+            onToggleInfo = {
+                infoBanner = if (infoBanner.isBlank()) {
+                    "صدای ورودی با نرخ 16kHz به Gemini Live ارسال و صدای دوبله شده با نرخ 24kHz پخش می‌شود."
                 } else {
-                    audioEngine.stopRecording()
-                    isMicOn = false
-                    liveClient?.disconnect()
-
-                    val client = GeminiLiveClient(
-                        apiKey = apiKey,
-                        onStatus = { status = it },
-                        onTextReceived = { },
-                        onAudioReceived = { pcm24k ->
-                            audioEngine.playPcm24k(pcm24k)
-                        }
-                    )
-                    liveClient = client
-                    client.connect()
+                    ""
                 }
             },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("اتصال زنده")
+            onOpenSettings = { currentScreen = "SETTINGS" },
+            onToggleSession = {
+                if (isSessionActive) {
+                    stopDubbingSession()
+                } else {
+                    startDubbingSession()
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HomeDubberScreen(
+    isSessionActive: Boolean,
+    statusText: String,
+    waveAmplitude: Float,
+    targetLanguage: String,
+    onLanguageChange: (String) -> Unit,
+    accent: String,
+    onAccentChange: (String) -> Unit,
+    dubVolumePercent: Int,
+    onVolumeChange: (Int) -> Unit,
+    liveSubtitle: String,
+    showSubtitles: Boolean,
+    infoBanner: String,
+    onToggleInfo: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onToggleSession: () -> Unit
+) {
+    var langExpanded by remember { mutableStateOf(false) }
+    var accentExpanded by remember { mutableStateOf(false) }
+
+    val languages = listOf("Persian", "English", "Arabic", "Spanish", "French")
+    val accents = listOf("معیار / پیش‌فرض", "محاوره‌ای و روان", "رسمی و خبری")
+
+    Scaffold(
+        containerColor = BgDark,
+        topBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(CardDark)
+                            .border(1.dp, CardBorder, CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "تنظیمات",
+                            tint = TextPrimary
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onToggleInfo,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(CardDark)
+                            .border(1.dp, CardBorder, CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "اطلاعات",
+                            tint = AccentCyan
+                        )
+                    }
+                }
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "ALAD",
+                        color = TextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "AI Live Audio Dubbing",
+                        color = AccentCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
         }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (infoBanner.isNotBlank()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = CardDark),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, AccentCyan.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                ) {
+                    Text(
+                        text = infoBanner,
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
 
-        Spacer(modifier = Modifier.height(12.dp))
+            // وضعیت سیستم
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF1A2234))
+                            .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (isSessionActive) "ACTIVE" else "IDLE",
+                            color = if (isSessionActive) AccentCyan else TextSecondary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
 
-        Row(modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = {
-                    if (isMicOn) {
-                        audioEngine.stopRecording()
-                        isMicOn = false
-                        status = "میکروفون قطع شد"
-                    } else {
-                        val hasPermission = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "وضعیت سیستم",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = statusText,
+                                color = TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(if (isSessionActive) AccentCyan else Color(0xFF64748B))
+                        )
+                    }
+                }
+            }
 
-                        if (hasPermission) {
-                            audioEngine.startRecording()
-                            isMicOn = true
-                            status = "میکروفون روشن — در حال ارسال صدا"
-                        } else {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            // نمودار موج صوتی
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(105.dp)
+                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+                    val width = size.width
+                    val height = size.height
+                    val midY = height * 0.52f
+                    val ampPx = height * 0.28f * waveAmplitude
+
+                    val fillPath = Path().apply {
+                        moveTo(0f, height)
+                        val steps = 80
+                        for (i in 0..steps) {
+                            val x = (i / steps.toFloat()) * width
+                            val wave = sin((i / 8.0) + if (isSessionActive) 1.2 else 0.0).toFloat()
+                            val y = midY + wave * ampPx
+                            lineTo(x, y)
+                        }
+                        lineTo(width, height)
+                        close()
+                    }
+
+                    drawPath(
+                        path = fillPath,
+                        color = Color(0xFF1E293B).copy(alpha = 0.7f)
+                    )
+
+                    val strokePath = Path().apply {
+                        val steps = 80
+                        for (i in 0..steps) {
+                            val x = (i / steps.toFloat()) * width
+                            val wave = sin((i / 8.0) + if (isSessionActive) 1.2 else 0.0).toFloat()
+                            val y = midY + wave * ampPx
+                            if (i == 0) moveTo(x, y) else lineTo(x, y)
                         }
                     }
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(if (isMicOn) "قطع میکروفون" else "شروع ارسال صدا")
+
+                    drawPath(
+                        path = strokePath,
+                        color = if (isSessionActive) AccentCyan else Color(0xFF94A3B8),
+                        style = Stroke(width = 3f, cap = StrokeCap.Round)
+                    )
+
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.08f),
+                        start = Offset(0f, midY),
+                        end = Offset(width, midY),
+                        strokeWidth = 1f
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
-
-            OutlinedButton(
-                onClick = {
-                    audioEngine.stopRecording()
-                    isMicOn = false
-                    liveClient?.disconnect()
-                },
-                modifier = Modifier.weight(1f)
+            // زبان دوبله مقصد و لهجه
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
             ) {
-                Text("قطع اتصال")
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF17253B))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = targetLanguage.take(2).uppercase(),
+                                color = AccentCyan,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Text(
+                            text = "زبان دوبله مقصد",
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
+
+                    Text("انتخاب زبان", color = TextSecondary, fontSize = 12.sp)
+
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF162033))
+                                .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                                .clickable { langExpanded = true }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = TextSecondary)
+                            Text(text = targetLanguage, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        DropdownMenu(
+                            expanded = langExpanded,
+                            onDismissRequest = { langExpanded = false }
+                        ) {
+                            languages.forEach { lang ->
+                                DropdownMenuItem(
+                                    text = { Text(lang) },
+                                    onClick = {
+                                        onLanguageChange(lang)
+                                        langExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Text("لهجه و گویش محلی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("انتخاب لهجه (اختیاری)", color = TextSecondary, fontSize = 12.sp)
+
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF162033))
+                                .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                                .clickable { accentExpanded = true }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = TextSecondary)
+                            Text(text = accent, color = TextPrimary)
+                        }
+
+                        DropdownMenu(
+                            expanded = accentExpanded,
+                            onDismissRequest = { accentExpanded = false }
+                        ) {
+                            accents.forEach { acc ->
+                                DropdownMenuItem(
+                                    text = { Text(acc) },
+                                    onClick = {
+                                        onAccentChange(acc)
+                                        accentExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // میکسر دوگانه صدا
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "میکسر دوگانه صدا",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.VolumeUp, contentDescription = null, tint = AccentCyan)
+                            Text(
+                                text = "$dubVolumePercent%",
+                                color = AccentCyan,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            )
+                        }
+                        Text(
+                            text = "صدای دوبله هوش مصنوعی",
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    Slider(
+                        value = dubVolumePercent / 100f,
+                        onValueChange = { v -> onVolumeChange((v * 100).toInt()) },
+                        colors = SliderDefaults.colors(
+                            thumbColor = AccentCyan,
+                            activeTrackColor = AccentCyan,
+                            inactiveTrackColor = Color(0xFF1E293B)
+                        )
+                    )
+                }
+            }
+
+            if (showSubtitles && liveSubtitle.isNotBlank()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = CardDark),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, AccentPurple.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "زیرنویس زنده",
+                            color = AccentCyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = liveSubtitle,
+                            color = TextPrimary,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = onToggleSession,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isSessionActive) Color(0xFFDC2626) else AccentPurple
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Text(
+                    text = if (isSessionActive) "توقف دوبله زنده" else "شروع دوبله زنده",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    apiKey: String,
+    onApiKeyChange: (String) -> Unit,
+    selectedVoice: String,
+    onSelectVoice: (String) -> Unit,
+    bilingualSubtitles: Boolean,
+    onBilingualChange: (Boolean) -> Unit,
+    dubbingMode: String,
+    onDubbingModeChange: (String) -> Unit,
+    onOpenAiStudio: () -> Unit,
+    onBack: () -> Unit,
+    onSave: () -> Unit
+) {
+    var localKey by remember(apiKey) { mutableStateOf(apiKey) }
+    var keyVisible by remember { mutableStateOf(false) }
+
+    Scaffold(
+        containerColor = BgDark,
+        topBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Spacer(Modifier.width(40.dp))
+                Text(
+                    text = "تنظیمات",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp
+                )
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "بازگشت",
+                        tint = TextPrimary
+                    )
+                }
+            }
+        },
+        bottomBar = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BgDark)
+                    .padding(16.dp)
+            ) {
+                Button(
+                    onClick = {
+                        onApiKeyChange(localKey.trim())
+                        onSave()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                ) {
+                    Text(
+                        text = "ذخیره تنظیمات",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
             }
         }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // کارت کلید API جمینای
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "کلید API جمینای",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        text = "Google AI Studio Live API",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
 
-        Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = localKey,
+                        onValueChange = { localKey = it },
+                        singleLine = true,
+                        visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        leadingIcon = {
+                            IconButton(onClick = { keyVisible = !keyVisible }) {
+                                Icon(
+                                    imageVector = if (keyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "نمایش کلید",
+                                    tint = TextSecondary
+                                )
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AccentPurple,
+                            unfocusedBorderColor = CardBorder,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-        Text(
-            text = "وضعیت: $status",
-            style = MaterialTheme.typography.bodyLarge
-        )
+                    Text(
+                        text = "برای استفاده از برنامه، باید یک کلید API رایگان از Google AI Studio دریافت کنید.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+
+                    OutlinedButton(
+                        onClick = onOpenAiStudio,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "دریافت کلید API جمینای",
+                            color = AccentCyan,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            // کارت صدای گوینده هوش مصنوعی
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "صدای گوینده هوش مصنوعی",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        text = "لحن و کاراکتر صدای گوینده جمینای را انتخاب کنید",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+
+                    voiceOptions.forEach { voice ->
+                        val isSelected = selectedVoice == voice.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) AccentPurple else Color(0xFF151E30))
+                                .border(
+                                    1.dp,
+                                    if (isSelected) Color(0xFF818CF8) else CardBorder,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onSelectVoice(voice.id) }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            if (voice.badge != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF4338CA))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = voice.badge,
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.width(4.dp))
+                            }
+
+                            Text(
+                                text = voice.titleFa,
+                                color = TextPrimary,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            // سوییچ زیرنویس دوزبانه زنده
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Switch(
+                        checked = bilingualSubtitles,
+                        onCheckedChange = onBilingualChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = AccentCyan
+                        )
+                    )
+
+                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(
+                            text = "زیرنویس دوزبانه زنده",
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "نمایش متن گفتار اصلی به همراه ترجمه همزمان",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            // حالت ترجمه و دوبله
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CardBorder, RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "حالت ترجمه و دوبله",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        text = "Choose audio, subtitles, or both",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+
+                    val modes = listOf(
+                        Triple("AUDIO_AND_SUBTITLES", "صدا + زیرنویس زنده", "🔊"),
+                        Triple("AUDIO_ONLY", "فقط دوبله صوتی", "🎧"),
+                        Triple("SUBTITLES_ONLY", "فقط زیرنویس زنده (بی‌صدا)", "💬")
+                    )
+
+                    modes.forEach { (id, title, iconEmoji) ->
+                        val selected = dubbingMode == id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) Color(0xFF17253B) else Color(0xFF151E30))
+                                .border(
+                                    1.dp,
+                                    if (selected) AccentCyan else CardBorder,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onDubbingModeChange(id) }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(AccentCyan),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = BgDark,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.width(22.dp))
+                            }
+
+                            Text(
+                                text = "$iconEmoji  $title",
+                                color = TextPrimary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
