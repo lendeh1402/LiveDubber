@@ -6,14 +6,20 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 class AudioEngine(
-    private val onPcmChunkCaptured: (ByteArray) -> Unit
+    private val onPcmChunkCaptured: (ByteArray, Float) -> Unit
 ) {
     private val isRecording = AtomicBoolean(false)
     private var recorder: AudioRecord? = null
     private var recordThread: Thread? = null
+
+    @Volatile
+    private var dubVolume: Float = 1.0f
 
     private val outputSampleRate = 24000
     private val minOutBufferSize = AudioTrack.getMinBufferSize(
@@ -41,6 +47,10 @@ class AudioEngine(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
             .apply { play() }
+    }
+
+    fun setDubVolumePercent(percent: Int) {
+        dubVolume = (percent.coerceIn(0, 100)) / 100f
     }
 
     @SuppressLint("MissingPermission")
@@ -76,10 +86,23 @@ class AudioEngine(
             while (isRecording.get()) {
                 val read = audioRecord.read(buffer, 0, buffer.size)
                 if (read > 0) {
-                    onPcmChunkCaptured(buffer.copyOf(read))
+                    val chunk = buffer.copyOf(read)
+                    val amp = calculatePcmAmplitude(chunk)
+                    onPcmChunkCaptured(chunk, amp)
                 }
             }
         }.apply { start() }
+    }
+
+    private fun calculatePcmAmplitude(pcm: ByteArray): Float {
+        if (pcm.size < 2) return 0f
+        val shortBuf = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        var maxSample = 0
+        while (shortBuf.hasRemaining()) {
+            val v = abs(shortBuf.get().toInt())
+            if (v > maxSample) maxSample = v
+        }
+        return (maxSample / 32767f).coerceIn(0f, 1f)
     }
 
     fun stopRecording() {
@@ -101,10 +124,23 @@ class AudioEngine(
 
     fun playPcm24k(pcmBytes: ByteArray) {
         if (pcmBytes.isEmpty()) return
+        val scaled = applyGainPcm16(pcmBytes, dubVolume)
         try {
-            player.write(pcmBytes, 0, pcmBytes.size)
+            player.write(scaled, 0, scaled.size)
         } catch (_: IllegalStateException) {
         }
+    }
+
+    private fun applyGainPcm16(pcm: ByteArray, gain: Float): ByteArray {
+        if (gain >= 0.99f) return pcm
+        val out = ByteArray(pcm.size)
+        val inBuf = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+        val outBuf = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        while (inBuf.remaining() >= 2) {
+            val sample = (inBuf.short * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            outBuf.putShort(sample)
+        }
+        return out
     }
 
     fun release() {
