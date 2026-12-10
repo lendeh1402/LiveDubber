@@ -15,7 +15,7 @@ data class LiveSessionConfig(
     val voiceName: String = "Puck",
     val targetLanguage: String = "Persian",
     val accent: String = "معیار / پیش‌فرض",
-    val dubbingMode: String = "AUDIO_AND_SUBTITLES" // AUDIO_AND_SUBTITLES | AUDIO_ONLY | SUBTITLES_ONLY
+    val dubbingMode: String = "AUDIO_AND_SUBTITLES"
 )
 
 private fun toBcp47LanguageCode(language: String): String {
@@ -47,12 +47,17 @@ class GeminiLiveClient(
     @Volatile
     private var isConnected = false
 
+    @Volatile
+    private var sentAudioChunks = 0
+
     fun connect() {
         val cleanKey = config.apiKey.trim()
         if (cleanKey.isEmpty()) {
             onStatus("کلید API وارد نشده است")
             return
         }
+
+        sentAudioChunks = 0
 
         val url =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
@@ -71,22 +76,28 @@ class GeminiLiveClient(
 
                 val systemInstructionText = buildString {
                     append("You are a real-time live dubbing and translation engine. ")
-                    append("Translate incoming speech directly into ")
+                    append("Translate any incoming speech immediately into ")
                     append(config.targetLanguage)
                     append(" (language code: ").append(langCode).append("). ")
                     if (config.accent.isNotBlank() && config.accent != "معیار / پیش‌فرض") {
                         append("Use style/tone: ").append(config.accent).append(". ")
                     }
-                    append("Output only the translated speech clearly and naturally.")
+                    append("Reply only with the translated speech in ").append(config.targetLanguage).append(".")
                 }
 
-                val translationObj = JSONObject().apply {
-                    put("targetLanguageCode", langCode)
-                    put("echoTargetLanguage", true)
+                val modalities = JSONArray().apply {
+                    when (config.dubbingMode) {
+                        "AUDIO_ONLY" -> put("AUDIO")
+                        "SUBTITLES_ONLY" -> put("TEXT")
+                        else -> {
+                            put("AUDIO")
+                            put("TEXT")
+                        }
+                    }
                 }
 
                 val generationConfigObj = JSONObject().apply {
-                    put("translationConfig", translationObj)
+                    put("responseModalities", modalities)
                     if (config.dubbingMode != "SUBTITLES_ONLY") {
                         put("speechConfig", JSONObject().apply {
                             put("voiceConfig", JSONObject().apply {
@@ -100,7 +111,7 @@ class GeminiLiveClient(
 
                 val setup = JSONObject().apply {
                     put("setup", JSONObject().apply {
-                        put("model", "models/gemini-4-live-translate")
+                        put("model", "models/gemini-2.5-flash-native-audio-preview-12-2025")
                         put("generationConfig", generationConfigObj)
                         if (config.dubbingMode != "AUDIO_ONLY") {
                             put("outputAudioTranscription", JSONObject())
@@ -115,7 +126,7 @@ class GeminiLiveClient(
                 }
 
                 webSocket.send(setup.toString())
-                onStatus("متصل شد — در حال گوش دادن برای دوبله")
+                onStatus("متصل شد — در حال گوش دادن...")
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -129,9 +140,12 @@ class GeminiLiveClient(
                         return
                     }
 
+                    if (root.has("setupComplete")) {
+                        onStatus("جلسه آماده است — صحبت کنید")
+                    }
+
                     val serverContent = root.optJSONObject("serverContent") ?: return
 
-                    // دریافت زیرنویس خروجی ترجمه اگر ارسال شود
                     val outTranscript = serverContent
                         .optJSONObject("outputTranscription")
                         ?.optString("text")
@@ -185,6 +199,10 @@ class GeminiLiveClient(
 
     fun sendAudioPcm(pcm16kMonoBytes: ByteArray) {
         if (!isConnected || pcm16kMonoBytes.isEmpty()) return
+        sentAudioChunks++
+        if (sentAudioChunks == 1) {
+            onStatus("در حال ارسال صدا به جمینای...")
+        }
         val encoded = Base64.encodeToString(pcm16kMonoBytes, Base64.NO_WRAP)
         val payload = JSONObject().apply {
             put("realtimeInput", JSONObject().apply {
