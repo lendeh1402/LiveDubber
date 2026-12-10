@@ -31,12 +31,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -662,7 +662,7 @@ private fun HomeDubberScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.VolumeUp, contentDescription = null, tint = AccentCyan)
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = AccentCyan)
                             Text(
                                 text = "$dubVolumePercent%",
                                 color = AccentCyan,
@@ -845,7 +845,7 @@ private fun SettingsScreen(
                         leadingIcon = {
                             IconButton(onClick = { keyVisible = !keyVisible }) {
                                 Icon(
-                                    imageVector = if (keyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    imageVector = if (keyVisible) Icons.Default.Edit else Icons.Default.Lock,
                                     contentDescription = "نمایش کلید",
                                     tint = TextSecondary
                                 )
