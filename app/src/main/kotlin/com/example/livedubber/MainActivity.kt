@@ -229,6 +229,11 @@ fun AladDubberApp() {
                 if (dubbingMode != "SUBTITLES_ONLY") {
                     audioEngine.playPcm24k(pcm24k)
                 }
+            },
+            onSessionEnded = {
+                audioEngine.stopRecording()
+                isSessionActive = false
+                waveAmplitude = 0.12f
             }
         )
 
