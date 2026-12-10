@@ -18,6 +18,17 @@ data class LiveSessionConfig(
     val dubbingMode: String = "AUDIO_AND_SUBTITLES" // AUDIO_AND_SUBTITLES | AUDIO_ONLY | SUBTITLES_ONLY
 )
 
+private fun toBcp47LanguageCode(language: String): String {
+    return when (language.lowercase()) {
+        "persian", "fa", "farsi" -> "fa"
+        "english", "en" -> "en"
+        "arabic", "ar" -> "ar"
+        "spanish", "es" -> "es"
+        "french", "fr" -> "fr"
+        else -> "fa"
+    }
+}
+
 class GeminiLiveClient(
     private val config: LiveSessionConfig,
     private val onStatus: (String) -> Unit,
@@ -56,41 +67,44 @@ class GeminiLiveClient(
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 isConnected = true
 
-                val modalities = JSONArray()
-                when (config.dubbingMode) {
-                    "AUDIO_ONLY" -> modalities.put("AUDIO")
-                    "SUBTITLES_ONLY" -> modalities.put("TEXT")
-                    else -> {
-                        modalities.put("AUDIO")
-                        modalities.put("TEXT")
-                    }
-                }
+                val langCode = toBcp47LanguageCode(config.targetLanguage)
 
                 val systemInstructionText = buildString {
-                    append("You are a real-time live dubbing engine. ")
-                    append("Listen to incoming speech from any language and immediately output ONLY its natural dubbing/translation into ")
+                    append("You are a real-time live dubbing and translation engine. ")
+                    append("Translate incoming speech directly into ")
                     append(config.targetLanguage)
+                    append(" (language code: ").append(langCode).append("). ")
                     if (config.accent.isNotBlank() && config.accent != "معیار / پیش‌فرض") {
-                        append(" using style/accent: ").append(config.accent)
+                        append("Use style/tone: ").append(config.accent).append(". ")
                     }
-                    append(". Do not answer questions or add commentary; strictly translate and dub the spoken audio.")
+                    append("Output only the translated speech clearly and naturally.")
+                }
+
+                val translationObj = JSONObject().apply {
+                    put("targetLanguageCode", langCode)
+                    put("echoTargetLanguage", true)
+                }
+
+                val generationConfigObj = JSONObject().apply {
+                    put("translationConfig", translationObj)
+                    if (config.dubbingMode != "SUBTITLES_ONLY") {
+                        put("speechConfig", JSONObject().apply {
+                            put("voiceConfig", JSONObject().apply {
+                                put("prebuiltVoiceConfig", JSONObject().apply {
+                                    put("voiceName", config.voiceName)
+                                })
+                            })
+                        })
+                    }
                 }
 
                 val setup = JSONObject().apply {
                     put("setup", JSONObject().apply {
                         put("model", "models/gemini-4-live-translate")
-                        put("generationConfig", JSONObject().apply {
-                            put("responseModalities", modalities)
-                            if (config.dubbingMode != "SUBTITLES_ONLY") {
-                                put("speechConfig", JSONObject().apply {
-                                    put("voiceConfig", JSONObject().apply {
-                                        put("prebuiltVoiceConfig", JSONObject().apply {
-                                            put("voiceName", config.voiceName)
-                                        })
-                                    })
-                                })
-                            }
-                        })
+                        put("generationConfig", generationConfigObj)
+                        if (config.dubbingMode != "AUDIO_ONLY") {
+                            put("outputAudioTranscription", JSONObject())
+                        }
                         put("systemInstruction", JSONObject().apply {
                             put(
                                 "parts",
@@ -115,8 +129,19 @@ class GeminiLiveClient(
                         return
                     }
 
-                    val parts = root.optJSONObject("serverContent")
-                        ?.optJSONObject("modelTurn")
+                    val serverContent = root.optJSONObject("serverContent") ?: return
+
+                    // دریافت زیرنویس خروجی ترجمه اگر ارسال شود
+                    val outTranscript = serverContent
+                        .optJSONObject("outputTranscription")
+                        ?.optString("text")
+                        .orEmpty()
+                    if (outTranscript.isNotBlank()) {
+                        onTextReceived(outTranscript)
+                    }
+
+                    val parts = serverContent
+                        .optJSONObject("modelTurn")
                         ?.optJSONArray("parts") ?: return
 
                     for (i in 0 until parts.length()) {
