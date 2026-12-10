@@ -22,7 +22,8 @@ class GeminiLiveClient(
     private val config: LiveSessionConfig,
     private val onStatus: (String) -> Unit,
     private val onTextReceived: (String) -> Unit = {},
-    private val onAudioReceived: (ByteArray) -> Unit = {}
+    private val onAudioReceived: (ByteArray) -> Unit = {},
+    private val onSessionEnded: (String) -> Unit = {}
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
@@ -42,7 +43,8 @@ class GeminiLiveClient(
             return
         }
 
-        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        val url =
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         val request = Request.Builder()
             .url(url)
             .addHeader("x-goog-api-key", cleanKey)
@@ -65,18 +67,18 @@ class GeminiLiveClient(
                 }
 
                 val systemInstructionText = buildString {
-                    append("You are a real-time live dubbing and translation assistant. ")
-                    append("Translate and dub incoming speech naturally into ")
+                    append("You are a real-time live dubbing engine. ")
+                    append("Listen to incoming speech from any language and immediately output ONLY its natural dubbing/translation into ")
                     append(config.targetLanguage)
                     if (config.accent.isNotBlank() && config.accent != "معیار / پیش‌فرض") {
-                        append(" with accent/dialect: ").append(config.accent)
+                        append(" using style/accent: ").append(config.accent)
                     }
-                    append(". Keep tone natural and concise.")
+                    append(". Do not answer questions or add commentary; strictly translate and dub the spoken audio.")
                 }
 
                 val setup = JSONObject().apply {
                     put("setup", JSONObject().apply {
-                        put("model", "models/gemini-2.0-flash-exp")
+                        put("model", "models/gemini-4-live-translate")
                         put("generationConfig", JSONObject().apply {
                             put("responseModalities", modalities)
                             if (config.dubbingMode != "SUBTITLES_ONLY") {
@@ -90,18 +92,29 @@ class GeminiLiveClient(
                             }
                         })
                         put("systemInstruction", JSONObject().apply {
-                            put("parts", JSONArray().put(JSONObject().put("text", systemInstructionText)))
+                            put(
+                                "parts",
+                                JSONArray().put(JSONObject().put("text", systemInstructionText))
+                            )
                         })
                     })
                 }
 
                 webSocket.send(setup.toString())
-                onStatus("متصل شد — آماده دوبله زنده")
+                onStatus("متصل شد — در حال گوش دادن برای دوبله")
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 try {
                     val root = JSONObject(text)
+
+                    if (root.has("error")) {
+                        val errMsg = root.optJSONObject("error")?.optString("message")
+                            ?: "خطای سرور جمینای"
+                        onStatus("خطای API: $errMsg")
+                        return
+                    }
+
                     val parts = root.optJSONObject("serverContent")
                         ?.optJSONObject("modelTurn")
                         ?.optJSONArray("parts") ?: return
@@ -122,7 +135,8 @@ class GeminiLiveClient(
                             onAudioReceived(pcmBytes)
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    onStatus("خطای پردازش پیام: ${e.message ?: "نامشخص"}")
                 }
             }
 
@@ -130,12 +144,16 @@ class GeminiLiveClient(
                 isConnected = false
                 val codePart = response?.code?.let { " (کد $it)" } ?: ""
                 val msg = t.message?.takeIf { it.isNotBlank() } ?: "خطای شبکه یا timeout"
-                onStatus("خطا$codePart: $msg")
+                val fullStatus = "خطا$codePart: $msg"
+                onStatus(fullStatus)
+                onSessionEnded(fullStatus)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 isConnected = false
-                onStatus("اتصال بسته شد")
+                val msg = if (reason.isNotBlank()) "اتصال بسته شد ($code): $reason" else "اتصال بسته شد ($code)"
+                onStatus(msg)
+                onSessionEnded(msg)
             }
         })
     }
@@ -158,6 +176,5 @@ class GeminiLiveClient(
         isConnected = false
         webSocket?.close(1000, "Disconnected")
         webSocket = null
-        onStatus("آماده به کار (قطع)")
     }
 }
