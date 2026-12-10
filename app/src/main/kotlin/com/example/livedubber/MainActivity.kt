@@ -1,6 +1,7 @@
 package com.example.livedubber
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -143,16 +144,21 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AladDubberApp() {
     val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("alad_prefs", Context.MODE_PRIVATE)
+    }
 
     var currentScreen by remember { mutableStateOf("HOME") }
-    var apiKey by remember { mutableStateOf("") }
-    var selectedVoice by remember { mutableStateOf("Puck") }
-    var bilingualSubtitles by remember { mutableStateOf(true) }
-    var dubbingMode by remember { mutableStateOf("AUDIO_AND_SUBTITLES") }
+    var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
+    var selectedVoice by remember { mutableStateOf(prefs.getString("voice", "Puck") ?: "Puck") }
+    var bilingualSubtitles by remember { mutableStateOf(prefs.getBoolean("bilingual", true)) }
+    var dubbingMode by remember {
+        mutableStateOf(prefs.getString("dubbing_mode", "AUDIO_AND_SUBTITLES") ?: "AUDIO_AND_SUBTITLES")
+    }
 
-    var targetLanguage by remember { mutableStateOf("Persian") }
-    var accent by remember { mutableStateOf("معیار / پیش‌فرض") }
-    var dubVolumePercent by remember { mutableIntStateOf(100) }
+    var targetLanguage by remember { mutableStateOf(prefs.getString("target_lang", "Persian") ?: "Persian") }
+    var accent by remember { mutableStateOf(prefs.getString("accent", "معیار / پیش‌فرض") ?: "معیار / پیش‌فرض") }
+    var dubVolumePercent by remember { mutableIntStateOf(prefs.getInt("dub_volume", 100)) }
 
     var statusText by remember { mutableStateOf("آماده به کار (قطع)") }
     var isSessionActive by remember { mutableStateOf(false) }
@@ -183,7 +189,8 @@ fun AladDubberApp() {
     }
 
     fun startDubbingSession() {
-        if (apiKey.isBlank()) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) {
             statusText = "ابتدا کلید API را در تنظیمات وارد کنید"
             currentScreen = "SETTINGS"
             return
@@ -211,7 +218,7 @@ fun AladDubberApp() {
 
         val client = GeminiLiveClient(
             config = LiveSessionConfig(
-                apiKey = apiKey,
+                apiKey = cleanKey,
                 voiceName = selectedVoice,
                 targetLanguage = targetLanguage,
                 accent = accent,
@@ -264,13 +271,26 @@ fun AladDubberApp() {
     if (currentScreen == "SETTINGS") {
         SettingsScreen(
             apiKey = apiKey,
-            onApiKeyChange = { apiKey = it },
+            onApiKeyChange = { newKey ->
+                val trimmed = newKey.trim()
+                apiKey = trimmed
+                prefs.edit().putString("api_key", trimmed).apply()
+            },
             selectedVoice = selectedVoice,
-            onSelectVoice = { selectedVoice = it },
+            onSelectVoice = { voice ->
+                selectedVoice = voice
+                prefs.edit().putString("voice", voice).apply()
+            },
             bilingualSubtitles = bilingualSubtitles,
-            onBilingualChange = { bilingualSubtitles = it },
+            onBilingualChange = { enabled ->
+                bilingualSubtitles = enabled
+                prefs.edit().putBoolean("bilingual", enabled).apply()
+            },
             dubbingMode = dubbingMode,
-            onDubbingModeChange = { dubbingMode = it },
+            onDubbingModeChange = { mode ->
+                dubbingMode = mode
+                prefs.edit().putString("dubbing_mode", mode).apply()
+            },
             onOpenAiStudio = {
                 val intent = Intent(
                     Intent.ACTION_VIEW,
@@ -293,12 +313,19 @@ fun AladDubberApp() {
             statusText = statusText,
             waveAmplitude = waveAmplitude,
             targetLanguage = targetLanguage,
-            onLanguageChange = { targetLanguage = it },
+            onLanguageChange = { lang ->
+                targetLanguage = lang
+                prefs.edit().putString("target_lang", lang).apply()
+            },
             accent = accent,
-            onAccentChange = { accent = it },
+            onAccentChange = { acc ->
+                accent = acc
+                prefs.edit().putString("accent", acc).apply()
+            },
             dubVolumePercent = dubVolumePercent,
             onVolumeChange = { percent ->
                 dubVolumePercent = percent
+                prefs.edit().putInt("dub_volume", percent).apply()
                 audioEngine.setDubVolumePercent(percent)
             },
             liveSubtitle = liveSubtitle,
@@ -306,7 +333,7 @@ fun AladDubberApp() {
             infoBanner = infoBanner,
             onToggleInfo = {
                 infoBanner = if (infoBanner.isBlank()) {
-                    "صدای ورودی با نرخ 16kHz به Gemini Live ارسال و صدای دوبله شده با نرخ 24kHz پخش می‌شود."
+                    "اپ ALAD پنجره شناور روی سایر اپ‌ها ندارد؛ برای دیدن هم‌زمان آن کنار پلیر از Split-Screen استفاده کنید."
                 } else {
                     ""
                 }
