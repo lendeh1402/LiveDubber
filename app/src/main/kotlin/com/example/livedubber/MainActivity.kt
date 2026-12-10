@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -151,6 +154,9 @@ fun AladDubberApp() {
     val prefs = remember {
         context.getSharedPreferences("alad_prefs", Context.MODE_PRIVATE)
     }
+    val audioManager = remember {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
 
     var currentScreen by remember { mutableStateOf("HOME") }
     var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
@@ -172,26 +178,71 @@ fun AladDubberApp() {
 
     var liveClient by remember { mutableStateOf<GeminiLiveClient?>(null) }
 
-    fun pushOverlayUpdate(st: String, sub: String) {
+    var focusRequest by remember { mutableStateOf<AudioFocusRequest?>(null) }
+
+    fun requestDuckingFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs)
+                .setAcceptsDelayedFocusGain(true)
+                .build()
+            focusRequest = req
+            audioManager.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                null,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            )
+        }
+    }
+
+    fun releaseDuckingFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            focusRequest = null
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(null)
+        }
+    }
+
+    fun pushOverlayUpdate(st: String, sub: String, vol: Int = dubVolumePercent) {
         if (!Settings.canDrawOverlays(context)) return
         val intent = Intent(context, FloatingDubberService::class.java).apply {
             action = FloatingDubberService.ACTION_UPDATE
             putExtra(FloatingDubberService.EXTRA_STATUS, st)
             putExtra(FloatingDubberService.EXTRA_SUBTITLE, sub)
+            putExtra(FloatingDubberService.EXTRA_VOLUME, vol)
         }
-        context.startService(intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
     }
 
-    fun showOverlay(st: String, sub: String) {
+    fun showOverlay(st: String, sub: String, vol: Int = dubVolumePercent) {
         if (!Settings.canDrawOverlays(context)) return
         val intent = Intent(context, FloatingDubberService::class.java).apply {
             putExtra(FloatingDubberService.EXTRA_STATUS, st)
             putExtra(FloatingDubberService.EXTRA_SUBTITLE, sub)
+            putExtra(FloatingDubberService.EXTRA_VOLUME, vol)
         }
-        context.startService(intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
     }
 
     fun hideOverlay() {
+        releaseDuckingFocus()
         context.stopService(Intent(context, FloatingDubberService::class.java))
     }
 
@@ -220,7 +271,7 @@ fun AladDubberApp() {
             audioEngine.startRecording()
             isSessionActive = true
             statusText = "در حال دوبله زنده..."
-            showOverlay(statusText, liveSubtitle)
+            showOverlay(statusText, liveSubtitle, dubVolumePercent)
         } else {
             statusText = "مجوز میکروفون داده نشد"
         }
@@ -274,7 +325,7 @@ fun AladDubberApp() {
             ),
             onStatus = { newStatus ->
                 statusText = newStatus
-                pushOverlayUpdate(newStatus, liveSubtitle)
+                pushOverlayUpdate(newStatus, liveSubtitle, dubVolumePercent)
             },
             onTextReceived = { chunkText ->
                 liveSubtitle = if (liveSubtitle.length > 260) {
@@ -282,18 +333,20 @@ fun AladDubberApp() {
                 } else {
                     (liveSubtitle + " " + chunkText).trim()
                 }
-                pushOverlayUpdate(statusText, liveSubtitle)
+                pushOverlayUpdate(statusText, liveSubtitle, dubVolumePercent)
             },
             onAudioReceived = { pcm24k ->
                 if (dubbingMode != "SUBTITLES_ONLY") {
+                    requestDuckingFocus()
                     audioEngine.playPcm24k(pcm24k)
                 }
             },
             onSessionEnded = { endMsg ->
                 audioEngine.stopRecording()
+                releaseDuckingFocus()
                 isSessionActive = false
                 waveAmplitude = 0.12f
-                pushOverlayUpdate(endMsg, liveSubtitle)
+                pushOverlayUpdate(endMsg, liveSubtitle, dubVolumePercent)
             }
         )
 
@@ -303,18 +356,27 @@ fun AladDubberApp() {
         audioEngine.setDubVolumePercent(dubVolumePercent)
         audioEngine.startRecording()
         isSessionActive = true
-        showOverlay(statusText, "منتظر دریافت صدا...")
+        showOverlay(statusText, "منتظر دریافت صدا...", dubVolumePercent)
     }
 
     DisposableEffect(Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                if (intent?.action == FloatingDubberService.ACTION_REQUEST_STOP) {
-                    stopDubbingSession()
+                when (intent?.action) {
+                    FloatingDubberService.ACTION_REQUEST_STOP -> stopDubbingSession()
+                    FloatingDubberService.ACTION_REQUEST_VOLUME -> {
+                        val newVol = intent.getIntExtra(FloatingDubberService.EXTRA_VOLUME, dubVolumePercent)
+                        dubVolumePercent = newVol
+                        prefs.edit().putInt("dub_volume", newVol).apply()
+                        audioEngine.setDubVolumePercent(newVol)
+                    }
                 }
             }
         }
-        val filter = IntentFilter(FloatingDubberService.ACTION_REQUEST_STOP)
+        val filter = IntentFilter().apply {
+            addAction(FloatingDubberService.ACTION_REQUEST_STOP)
+            addAction(FloatingDubberService.ACTION_REQUEST_VOLUME)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -392,13 +454,14 @@ fun AladDubberApp() {
                 dubVolumePercent = percent
                 prefs.edit().putInt("dub_volume", percent).apply()
                 audioEngine.setDubVolumePercent(percent)
+                pushOverlayUpdate(statusText, liveSubtitle, percent)
             },
             liveSubtitle = liveSubtitle,
             showSubtitles = dubbingMode != "AUDIO_ONLY" || bilingualSubtitles,
             infoBanner = infoBanner,
             onToggleInfo = {
                 infoBanner = if (infoBanner.isBlank()) {
-                    "پنجره شناور وضعیت و زیرنویس را روی سایر برنامه‌ها نشان می‌دهد؛ برای گرفتن صدای ویدیو، صدای اسپیکر را بلند کنید."
+                    "سرویس پیش‌زمینه + پنجره شناور + هماهنگی صدای سیستم (Audio Ducking) فعال است. برای پخش ویدیو در مرورگر، صدای اسپیکر را بلند کنید."
                 } else {
                     ""
                 }
