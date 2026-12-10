@@ -1,8 +1,12 @@
 package com.example.livedubber
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -18,6 +22,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.app.NotificationCompat
 
 class FloatingDubberService : Service() {
 
@@ -25,21 +30,67 @@ class FloatingDubberService : Service() {
     private var overlayView: View? = null
     private var statusView: TextView? = null
     private var subtitleView: TextView? = null
+    private var volumeBadgeView: TextView? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var currentVolumePercent = 100
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        startAsForeground()
+    }
+
+    private fun startAsForeground() {
+        val channelId = "alad_dubber_channel"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "ALAD Live Dubber",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(channel)
+        }
+
+        val notification: Notification = NotificationCompat.Builder(this, channelId)
+            .setContentTitle("ALAD دوبله زنده فعال است")
+            .setContentText("در حال ترجمه و دوبله هم‌زمان صدا")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                0
+            }
+            startForeground(101, notification, serviceType)
+        } else {
+            startForeground(101, notification)
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (overlayView == null) {
+            createOverlay()
+        }
+
         when (intent?.action) {
             ACTION_STOP -> {
                 sendBroadcast(Intent(ACTION_REQUEST_STOP).setPackage(packageName))
+                stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_UPDATE -> {
                 val status = intent.getStringExtra(EXTRA_STATUS)
                 val subtitle = intent.getStringExtra(EXTRA_SUBTITLE)
+                val vol = intent.getIntExtra(EXTRA_VOLUME, currentVolumePercent)
+                currentVolumePercent = vol
+
                 mainHandler.post {
                     if (status != null) {
                         statusView?.text = status
@@ -51,19 +102,19 @@ class FloatingDubberService : Service() {
                             subtitle
                         }
                     }
+                    volumeBadgeView?.text = "ولوم دوبله: $currentVolumePercent%"
                 }
                 return START_STICKY
             }
-        }
-
-        if (overlayView == null) {
-            createOverlay()
         }
 
         intent?.getStringExtra(EXTRA_STATUS)?.let { statusView?.text = it }
         intent?.getStringExtra(EXTRA_SUBTITLE)?.let {
             if (it.isNotBlank()) subtitleView?.text = it
         }
+        val initialVol = intent?.getIntExtra(EXTRA_VOLUME, currentVolumePercent) ?: currentVolumePercent
+        currentVolumePercent = initialVol
+        volumeBadgeView?.text = "ولوم دوبله: $currentVolumePercent%"
 
         return START_STICKY
     }
@@ -72,68 +123,115 @@ class FloatingDubberService : Service() {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
 
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val bg = GradientDrawable().apply {
-                setColor(Color.parseColor("#E6101726"))
-                cornerRadius = 36f
-                setStroke(3, Color.parseColor("#22D3EE"))
-            }
-            background = bg
-            setPadding(28, 22, 28, 22)
+        val container = LinearLayout(this)
+        container.orientation = LinearLayout.VERTICAL
+        val bg = GradientDrawable()
+        bg.setColor(Color.parseColor("#EE0E1525"))
+        bg.cornerRadius = 36f
+        bg.setStroke(3, Color.parseColor("#22D3EE"))
+        container.background = bg
+        container.setPadding(28, 22, 28, 22)
+
+        val headerRow = LinearLayout(this)
+        headerRow.orientation = LinearLayout.HORIZONTAL
+        headerRow.gravity = Gravity.CENTER_VERTICAL
+
+        val titleText = TextView(this)
+        titleText.text = "ALAD • ارتباط زنده با پلیر"
+        titleText.setTextColor(Color.parseColor("#22D3EE"))
+        titleText.textSize = 13f
+        titleText.setTypeface(titleText.typeface, Typeface.BOLD)
+        titleText.layoutParams = LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            1f
+        )
+
+        val volMinusBtn = Button(this)
+        volMinusBtn.text = "-"
+        volMinusBtn.setTextColor(Color.WHITE)
+        volMinusBtn.textSize = 13f
+        volMinusBtn.setPadding(16, 2, 16, 2)
+        volMinusBtn.setOnClickListener {
+            currentVolumePercent = (currentVolumePercent - 15).coerceIn(0, 150)
+            volumeBadgeView?.text = "ولوم دوبله: $currentVolumePercent%"
+            val volIntent = Intent(ACTION_REQUEST_VOLUME)
+            volIntent.setPackage(packageName)
+            volIntent.putExtra(EXTRA_VOLUME, currentVolumePercent)
+            sendBroadcast(volIntent)
         }
 
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val volPlusBtn = Button(this)
+        volPlusBtn.text = "+"
+        volPlusBtn.setTextColor(Color.WHITE)
+        volPlusBtn.textSize = 13f
+        volPlusBtn.setPadding(16, 2, 16, 2)
+        volPlusBtn.setOnClickListener {
+            currentVolumePercent = (currentVolumePercent + 15).coerceIn(0, 150)
+            volumeBadgeView?.text = "ولوم دوبله: $currentVolumePercent%"
+            val volIntent = Intent(ACTION_REQUEST_VOLUME)
+            volIntent.setPackage(packageName)
+            volIntent.putExtra(EXTRA_VOLUME, currentVolumePercent)
+            sendBroadcast(volIntent)
         }
 
-        val titleText = TextView(this).apply {
-            text = "ALAD دوبله زنده"
-            setTextColor(Color.parseColor("#22D3EE"))
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        val stopBtn = Button(this).apply {
-            text = "قطع"
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            val btnBg = GradientDrawable().apply {
-                setColor(Color.parseColor("#DC2626"))
-                cornerRadius = 24f
-            }
-            background = btnBg
-            setPadding(24, 6, 24, 6)
-            setOnClickListener {
-                sendBroadcast(Intent(ACTION_REQUEST_STOP).setPackage(packageName))
-                stopSelf()
-            }
+        val stopBtn = Button(this)
+        stopBtn.text = "قطع"
+        stopBtn.setTextColor(Color.WHITE)
+        stopBtn.textSize = 11f
+        val btnBg = GradientDrawable()
+        btnBg.setColor(Color.parseColor("#DC2626"))
+        btnBg.cornerRadius = 24f
+        stopBtn.background = btnBg
+        stopBtn.setPadding(22, 6, 22, 6)
+        stopBtn.setOnClickListener {
+            val reqStop = Intent(ACTION_REQUEST_STOP)
+            reqStop.setPackage(packageName)
+            sendBroadcast(reqStop)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
         }
 
         headerRow.addView(titleText)
+        headerRow.addView(volMinusBtn)
+        headerRow.addView(volPlusBtn)
         headerRow.addView(stopBtn)
 
-        val stView = TextView(this).apply {
-            text = "در حال دوبله زنده..."
-            setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 11f
-            setPadding(0, 8, 0, 4)
-        }
+        val metaRow = LinearLayout(this)
+        metaRow.orientation = LinearLayout.HORIZONTAL
+        metaRow.gravity = Gravity.CENTER_VERTICAL
+        metaRow.setPadding(0, 8, 0, 4)
+
+        val stView = TextView(this)
+        stView.text = "در حال دوبله زنده..."
+        stView.setTextColor(Color.parseColor("#94A3B8"))
+        stView.textSize = 11f
+        stView.layoutParams = LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            1f
+        )
         statusView = stView
 
-        val subView = TextView(this).apply {
-            text = "منتظر دریافت صدا..."
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            maxLines = 4
-            setPadding(0, 4, 0, 0)
-        }
+        val volView = TextView(this)
+        volView.text = "ولوم دوبله: $currentVolumePercent%"
+        volView.setTextColor(Color.parseColor("#22D3EE"))
+        volView.textSize = 11f
+        volumeBadgeView = volView
+
+        metaRow.addView(stView)
+        metaRow.addView(volView)
+
+        val subView = TextView(this)
+        subView.text = "منتظر دریافت صدا..."
+        subView.setTextColor(Color.WHITE)
+        subView.textSize = 14f
+        subView.maxLines = 4
+        subView.setPadding(0, 4, 0, 0)
         subtitleView = subView
 
         container.addView(headerRow)
-        container.addView(stView)
+        container.addView(metaRow)
         container.addView(subView)
 
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -149,12 +247,11 @@ class FloatingDubberService : Service() {
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = 0
-            y = 140
-            width = resources.displayMetrics.widthPixels - 64
-        }
+        )
+        params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        params.x = 0
+        params.y = 140
+        params.width = resources.displayMetrics.widthPixels - 64
 
         var initialX = 0
         var initialY = 0
@@ -195,13 +292,16 @@ class FloatingDubberService : Service() {
         overlayView = null
         statusView = null
         subtitleView = null
+        volumeBadgeView = null
     }
 
     companion object {
         const val ACTION_UPDATE = "com.example.livedubber.action.UPDATE_OVERLAY"
         const val ACTION_STOP = "com.example.livedubber.action.STOP_OVERLAY"
         const val ACTION_REQUEST_STOP = "com.example.livedubber.action.REQUEST_STOP"
+        const val ACTION_REQUEST_VOLUME = "com.example.livedubber.action.REQUEST_VOLUME"
         const val EXTRA_STATUS = "extra_status"
         const val EXTRA_SUBTITLE = "extra_subtitle"
+        const val EXTRA_VOLUME = "extra_volume"
     }
 }
