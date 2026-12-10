@@ -177,73 +177,88 @@ fun AladDubberApp() {
     var infoBanner by remember { mutableStateOf("") }
 
     var liveClient by remember { mutableStateOf<GeminiLiveClient?>(null) }
-
     var focusRequest by remember { mutableStateOf<AudioFocusRequest?>(null) }
 
     fun requestDuckingFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(attrs)
-                .setAcceptsDelayedFocusGain(true)
-                .build()
-            focusRequest = req
-            audioManager.requestAudioFocus(req)
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(
-                null,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-            )
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(true)
+                    .build()
+                focusRequest = req
+                audioManager.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                )
+            }
+        } catch (_: Exception) {
         }
     }
 
     fun releaseDuckingFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-            focusRequest = null
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(null)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                focusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(null)
+            }
+        } catch (_: Exception) {
         }
     }
 
     fun pushOverlayUpdate(st: String, sub: String, vol: Int = dubVolumePercent) {
         if (!Settings.canDrawOverlays(context)) return
-        val intent = Intent(context, FloatingDubberService::class.java).apply {
-            action = FloatingDubberService.ACTION_UPDATE
-            putExtra(FloatingDubberService.EXTRA_STATUS, st)
-            putExtra(FloatingDubberService.EXTRA_SUBTITLE, sub)
-            putExtra(FloatingDubberService.EXTRA_VOLUME, vol)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
+        try {
+            val intent = Intent(context, FloatingDubberService::class.java).apply {
+                action = FloatingDubberService.ACTION_UPDATE
+                putExtra(FloatingDubberService.EXTRA_STATUS, st)
+                putExtra(FloatingDubberService.EXTRA_SUBTITLE, sub)
+                putExtra(FloatingDubberService.EXTRA_VOLUME, vol)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (_: Exception) {
         }
     }
 
     fun showOverlay(st: String, sub: String, vol: Int = dubVolumePercent) {
         if (!Settings.canDrawOverlays(context)) return
-        val intent = Intent(context, FloatingDubberService::class.java).apply {
-            putExtra(FloatingDubberService.EXTRA_STATUS, st)
-            putExtra(FloatingDubberService.EXTRA_SUBTITLE, sub)
-            putExtra(FloatingDubberService.EXTRA_VOLUME, vol)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
+        try {
+            val intent = Intent(context, FloatingDubberService::class.java).apply {
+                putExtra(FloatingDubberService.EXTRA_STATUS, st)
+                putExtra(FloatingDubberService.EXTRA_SUBTITLE, sub)
+                putExtra(FloatingDubberService.EXTRA_VOLUME, vol)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (e: Exception) {
+            statusText = "خطای سرویس شناور: ${e.message ?: "نامشخص"}"
         }
     }
 
     fun hideOverlay() {
         releaseDuckingFocus()
-        context.stopService(Intent(context, FloatingDubberService::class.java))
+        try {
+            context.stopService(Intent(context, FloatingDubberService::class.java))
+        } catch (_: Exception) {
+        }
     }
 
     val audioEngine = remember {
@@ -254,8 +269,14 @@ fun AladDubberApp() {
     }
 
     fun stopDubbingSession() {
-        audioEngine.stopRecording()
-        liveClient?.disconnect()
+        try {
+            audioEngine.stopRecording()
+        } catch (_: Exception) {
+        }
+        try {
+            liveClient?.disconnect()
+        } catch (_: Exception) {
+        }
         liveClient = null
         isSessionActive = false
         waveAmplitude = 0.12f
@@ -267,96 +288,114 @@ fun AladDubberApp() {
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            audioEngine.setDubVolumePercent(dubVolumePercent)
-            audioEngine.startRecording()
-            isSessionActive = true
-            statusText = "در حال دوبله زنده..."
-            showOverlay(statusText, liveSubtitle, dubVolumePercent)
+            try {
+                audioEngine.setDubVolumePercent(dubVolumePercent)
+                audioEngine.startRecording()
+                isSessionActive = true
+                statusText = "در حال دوبله زنده..."
+                showOverlay(statusText, liveSubtitle, dubVolumePercent)
+            } catch (e: Exception) {
+                statusText = "خطای شروع میکروفون: ${e.message ?: "نامشخص"}"
+            }
         } else {
             statusText = "مجوز میکروفون داده نشد"
         }
     }
 
     fun startDubbingSession() {
-        val cleanKey = apiKey.trim()
-        if (cleanKey.isEmpty()) {
-            statusText = "ابتدا کلید API را در تنظیمات وارد کنید"
-            currentScreen = "SETTINGS"
-            return
-        }
-
-        if (!Settings.canDrawOverlays(context)) {
-            statusText = "دسترسی نمایش روی سایر برنامه‌ها را فعال کنید"
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:${context.packageName}")
-            )
-            context.startActivity(intent)
-            return
-        }
-
-        val hasMic = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (!hasMic) {
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            return
-        }
-
-        audioEngine.stopRecording()
-        liveClient?.disconnect()
-        liveSubtitle = ""
-
-        val effectiveMode = if (bilingualSubtitles && dubbingMode == "AUDIO_ONLY") {
-            "AUDIO_AND_SUBTITLES"
-        } else {
-            dubbingMode
-        }
-
-        val client = GeminiLiveClient(
-            config = LiveSessionConfig(
-                apiKey = cleanKey,
-                voiceName = selectedVoice,
-                targetLanguage = targetLanguage,
-                accent = accent,
-                dubbingMode = effectiveMode
-            ),
-            onStatus = { newStatus ->
-                statusText = newStatus
-                pushOverlayUpdate(newStatus, liveSubtitle, dubVolumePercent)
-            },
-            onTextReceived = { chunkText ->
-                liveSubtitle = if (liveSubtitle.length > 260) {
-                    chunkText
-                } else {
-                    (liveSubtitle + " " + chunkText).trim()
-                }
-                pushOverlayUpdate(statusText, liveSubtitle, dubVolumePercent)
-            },
-            onAudioReceived = { pcm24k ->
-                if (dubbingMode != "SUBTITLES_ONLY") {
-                    requestDuckingFocus()
-                    audioEngine.playPcm24k(pcm24k)
-                }
-            },
-            onSessionEnded = { endMsg ->
-                audioEngine.stopRecording()
-                releaseDuckingFocus()
-                isSessionActive = false
-                waveAmplitude = 0.12f
-                pushOverlayUpdate(endMsg, liveSubtitle, dubVolumePercent)
+        try {
+            val cleanKey = apiKey.trim()
+            if (cleanKey.isEmpty()) {
+                statusText = "ابتدا کلید API را در تنظیمات وارد کنید"
+                currentScreen = "SETTINGS"
+                return
             }
-        )
 
-        liveClient = client
-        client.connect()
+            if (!Settings.canDrawOverlays(context)) {
+                statusText = "دسترسی نمایش روی سایر برنامه‌ها را فعال کنید"
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                context.startActivity(intent)
+                return
+            }
 
-        audioEngine.setDubVolumePercent(dubVolumePercent)
-        audioEngine.startRecording()
-        isSessionActive = true
-        showOverlay(statusText, "منتظر دریافت صدا...", dubVolumePercent)
+            val hasMic = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+
+            if (!hasMic) {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                return
+            }
+
+            try {
+                audioEngine.stopRecording()
+            } catch (_: Exception) {
+            }
+            try {
+                liveClient?.disconnect()
+            } catch (_: Exception) {
+            }
+            liveSubtitle = ""
+
+            val effectiveMode = if (bilingualSubtitles && dubbingMode == "AUDIO_ONLY") {
+                "AUDIO_AND_SUBTITLES"
+            } else {
+                dubbingMode
+            }
+
+            val client = GeminiLiveClient(
+                config = LiveSessionConfig(
+                    apiKey = cleanKey,
+                    voiceName = selectedVoice,
+                    targetLanguage = targetLanguage,
+                    accent = accent,
+                    dubbingMode = effectiveMode
+                ),
+                onStatus = { newStatus ->
+                    statusText = newStatus
+                    pushOverlayUpdate(newStatus, liveSubtitle, dubVolumePercent)
+                },
+                onTextReceived = { chunkText ->
+                    liveSubtitle = if (liveSubtitle.length > 260) {
+                        chunkText
+                    } else {
+                        (liveSubtitle + " " + chunkText).trim()
+                    }
+                    pushOverlayUpdate(statusText, liveSubtitle, dubVolumePercent)
+                },
+                onAudioReceived = { pcm24k ->
+                    if (dubbingMode != "SUBTITLES_ONLY") {
+                        requestDuckingFocus()
+                        audioEngine.playPcm24k(pcm24k)
+                    }
+                },
+                onSessionEnded = { endMsg ->
+                    try {
+                        audioEngine.stopRecording()
+                    } catch (_: Exception) {
+                    }
+                    releaseDuckingFocus()
+                    isSessionActive = false
+                    waveAmplitude = 0.12f
+                    pushOverlayUpdate(endMsg, liveSubtitle, dubVolumePercent)
+                }
+            )
+
+            liveClient = client
+            client.connect()
+
+            audioEngine.setDubVolumePercent(dubVolumePercent)
+            audioEngine.startRecording()
+            isSessionActive = true
+            showOverlay(statusText, "منتظر دریافت صدا...", dubVolumePercent)
+        } catch (e: Exception) {
+            isSessionActive = false
+            statusText = "خطای شروع جلسه: ${e.javaClass.simpleName} - ${e.message ?: ""}"
+        }
     }
 
     DisposableEffect(Unit) {
@@ -368,7 +407,10 @@ fun AladDubberApp() {
                         val newVol = intent.getIntExtra(FloatingDubberService.EXTRA_VOLUME, dubVolumePercent)
                         dubVolumePercent = newVol
                         prefs.edit().putInt("dub_volume", newVol).apply()
-                        audioEngine.setDubVolumePercent(newVol)
+                        try {
+                            audioEngine.setDubVolumePercent(newVol)
+                        } catch (_: Exception) {
+                        }
                     }
                 }
             }
@@ -389,8 +431,14 @@ fun AladDubberApp() {
                 context.unregisterReceiver(receiver)
             } catch (_: Exception) {
             }
-            audioEngine.release()
-            liveClient?.disconnect()
+            try {
+                audioEngine.release()
+            } catch (_: Exception) {
+            }
+            try {
+                liveClient?.disconnect()
+            } catch (_: Exception) {
+            }
             hideOverlay()
         }
     }
@@ -453,7 +501,10 @@ fun AladDubberApp() {
             onVolumeChange = { percent ->
                 dubVolumePercent = percent
                 prefs.edit().putInt("dub_volume", percent).apply()
-                audioEngine.setDubVolumePercent(percent)
+                try {
+                    audioEngine.setDubVolumePercent(percent)
+                } catch (_: Exception) {
+                }
                 pushOverlayUpdate(statusText, liveSubtitle, percent)
             },
             liveSubtitle = liveSubtitle,
